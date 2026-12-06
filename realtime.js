@@ -17,6 +17,7 @@ function attachRealtime(server, allowedOrigins) {
     try {
       const { id, exp } = verifyToken(socket.handshake.auth.token);
       if (typeof id !== 'string' || !Number.isFinite(exp)) throw new Error();
+      socket.data.userId = id;
       socket.data.expiresAt = exp * 1000;
       next();
     } catch {
@@ -25,6 +26,7 @@ function attachRealtime(server, allowedOrigins) {
   });
 
   io.on('connection', (socket) => {
+    socket.join(`user:${socket.data.userId}`);
     const expiry = setTimeout(() => {
       socket.emit('session:expired');
       socket.disconnect(true);
@@ -32,7 +34,7 @@ function attachRealtime(server, allowedOrigins) {
 
     socket.on('floor:subscribe', (floor, acknowledge) => {
       if (typeof acknowledge !== 'function') return;
-      if (!Number.isInteger(floor) || floor < 1 || floor > 50) {
+      if (!Number.isInteger(floor) || floor < 0 || floor > 50) {
         return acknowledge({ ok: false, error: 'Выберите этаж от 1 до 50' });
       }
 
@@ -69,14 +71,17 @@ function attachRealtime(server, allowedOrigins) {
 
   function publishSpaceChange(action, space, previousFloor) {
     const { floor, number } = space;
-    const event = { action, floor, number, at: new Date().toISOString() };
-    let audience = io.to(floorRoom(floor));
+    const event = { action, floor, previousFloor, number, at: new Date().toISOString() };
+    let audience = io.to(floorRoom(floor)).to(floorRoom(0));
     if (previousFloor !== undefined) audience = audience.to(floorRoom(previousFloor));
     audience.emit('floor:activity', event);
     io.emit('spaces:changed');
   }
 
-  return { io, publishSpaceChange };
+  function publishAccountChange(userId) {
+    io.to(`user:${userId}`).emit('account:changed');
+  }
+  return { io, publishSpaceChange, publishAccountChange };
 }
 
 module.exports = attachRealtime;

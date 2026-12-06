@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import useDebounce from '../hooks/useDebounce';
 import useSpaces from '../hooks/useSpaces';
 import LiveParking from './LiveParking';
+import Receipts from './Receipts';
 import SpaceForm from './SpaceForm';
 import SpaceItem from './SpaceItem';
 import UsersAdmin from './UsersAdmin';
@@ -23,8 +24,9 @@ function sortByNumber(list) {
 export default function ParkingPage({ user, token, notify }) {
   const [search, setSearch] = useState('');
   const [available, setAvailable] = useState('all');
-  const [sort, setSort] = useState('id');
+  const [sort, setSort] = useState('number');
   const [editingId, setEditingId] = useState(null);
+  const [floor, setFloor] = useState(0);
   const [view, setView] = useState('list');
 
   const debouncedSearch = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
@@ -49,7 +51,7 @@ export default function ParkingPage({ user, token, notify }) {
     removeSpace,
     occupySpace,
     releaseSpace,
-  } = useSpaces({ search: debouncedSearch, available, sort }, notify, user.id);
+  } = useSpaces({ search: debouncedSearch, available, sort, floor }, notify, user.id);
 
   useEffect(() => {
     const previous = document.title;
@@ -75,8 +77,8 @@ export default function ParkingPage({ user, token, notify }) {
     [removeSpace]
   );
 
-  const myOccupied = items.filter((s) => s.isMine).length;
-  const maxSpaces = user.maxSpaces ?? 2;
+  const myOccupied = stats?.mine.count ?? '—';
+  const maxSpaces = stats?.mine.limit ?? '—';
 
   // Для списка: при сортировке «по номеру» упорядочиваем на клиенте
   const listItems = sort === 'number' ? sortByNumber(items) : items;
@@ -105,7 +107,7 @@ export default function ParkingPage({ user, token, notify }) {
   const byFloor = {};
   items.forEach((space) => {
     const fl = space.floor ?? 1;
-    const zone = (String(space.number).match(/^[A-Za-zА-Яа-я]+/) || ['?'])[0].toUpperCase();
+    const zone = (String(space.number).match(/^[A-Za-zА-Яа-я]+/) || [''])[0].toUpperCase();
     if (!byFloor[fl]) byFloor[fl] = {};
     if (!byFloor[fl][zone]) byFloor[fl][zone] = [];
     byFloor[fl][zone].push(space);
@@ -133,7 +135,7 @@ export default function ParkingPage({ user, token, notify }) {
               );
               return (
                 <div key={zone} className="zone-block">
-                  <h4 className="zone-title">Зона {zone}</h4>
+                  {zone && <h4 className="zone-title">Зона {zone}</h4>}
                   <div className="seats-grid">
                     {seats.map((space) => {
                       const locked = Boolean(pending[space.id]);
@@ -170,7 +172,8 @@ export default function ParkingPage({ user, token, notify }) {
                               releaseSpace(space.id);
                           }}
                         >
-                          {space.number}
+                          <strong>{space.number}</strong>
+                          <small>{space.isMine ? 'Ваше' : space.isAvailable ? 'Свободно' : 'Занято'}</small>
                           {locked && (
                             <span className="spinner spinner-sm" />
                           )}
@@ -218,13 +221,13 @@ export default function ParkingPage({ user, token, notify }) {
 
   return (
     <main className="container">
-      <LiveParking token={token} reload={reload} isSyncing={isSyncing} />
+      <LiveParking token={token} floor={floor} floors={stats?.floors} onFloor={setFloor} reload={reload} isSyncing={isSyncing} />
       {canEdit ? (
         <SpaceForm onAdd={addSpace} />
       ) : (
         <p className="card notice">
-          Вы можете занимать свободные места и освобождать свои.
-          Изменять и удалять места может только администратор.
+          Бронь действует с момента подтверждения. Каждый начатый час оплачивается полностью.
+          После выезда счёт появится в разделе «Мои расчёты».
         </p>
       )}
 
@@ -291,7 +294,7 @@ export default function ParkingPage({ user, token, notify }) {
 
         <div className="stats">
           <span>
-            Всего: <b>{stats ? stats.total : '—'}</b>
+            На парковке: <b>{stats ? stats.total : '—'}</b>
           </span>
           <span>
             Свободно: <b>{stats ? stats.available : '—'}</b>
@@ -350,6 +353,7 @@ export default function ParkingPage({ user, token, notify }) {
           </div>
         )}
       </section>
+      <Receipts revision={stats} notify={notify} />
       {canEdit && <UsersAdmin notify={notify} />}
     </main>
   );

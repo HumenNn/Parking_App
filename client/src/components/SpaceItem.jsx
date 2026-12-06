@@ -148,11 +148,11 @@ function SpaceItem({
         <span className="space-capacity">мест: {space.capacity ?? 1}</span>
 
         {space.isMine ? (
-          <span className="space-status mine">★ Ваше</span>
+          <span className="space-status mine">Ваша бронь</span>
         ) : space.isAvailable ? (
-          <span className="space-status ok">✓ Свободно</span>
+          <span className="space-status ok">Свободно</span>
         ) : (
-          <span className="space-status busy">✗ Занято</span>
+          <span className="space-status busy">Занято</span>
         )}
 
         {space.isTemp && <span className="muted">сохраняется…</span>}
@@ -166,7 +166,7 @@ function SpaceItem({
             onClick={() => onOccupy(space.id)}
             disabled={locked}
           >
-            Занять
+            Забронировать
           </button>
         )}
         {showRelease && (
@@ -175,7 +175,7 @@ function SpaceItem({
             onClick={() => onRelease(space.id)}
             disabled={locked}
           >
-            Освободить
+            {space.isMine ? 'Завершить стоянку' : 'Освободить'}
           </button>
         )}
         {canEdit && (

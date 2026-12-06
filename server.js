@@ -22,7 +22,8 @@ const allowedOrigins = (
   .filter(Boolean);
 
 const server = createServer(app);
-const { publishSpaceChange } = attachRealtime(server, allowedOrigins);
+const { publishSpaceChange, publishAccountChange } = attachRealtime(server, allowedOrigins);
+app.locals.publishAccountChange = publishAccountChange;
 app.locals.publishSpaceChange = publishSpaceChange;
 
 app.use(
@@ -70,6 +71,7 @@ app.patch('/users/:id/max-spaces', authMiddleware, isAdmin, async (req, res) => 
       { new: true }
     );
     if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+    publishAccountChange(user.id);
     res.json({
       id: user.id,
       email: user.email,
@@ -78,6 +80,20 @@ app.patch('/users/:id/max-spaces', authMiddleware, isAdmin, async (req, res) => 
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/health', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ status: 'unavailable' });
+  }
+
+  try {
+    await mongoose.connection.db.command({ ping: 1 }, { timeoutMS: 1500 });
+    res.json({ status: 'ok' });
+  } catch {
+    res.status(503).json({ status: 'unavailable' });
   }
 });
 
@@ -99,11 +115,14 @@ app.use((err, req, res, next) => {
   if (err.code === 11000) {
     return res.status(409).json({ error: 'Значение уже используется' });
   }
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Некорректный JSON' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Слишком большой запрос' });
   console.error(err);
   res.status(500).json({ error: err.message || 'Внутренняя ошибка сервера' });
 });
 
 connectDB()
+  .then(() => require('./models/parkingspace').init())
   .then(() => {
     server.listen(PORT, () => {
       console.log(`Сервер запущен на http://localhost:${PORT}`);

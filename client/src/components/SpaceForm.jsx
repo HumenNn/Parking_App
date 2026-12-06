@@ -18,20 +18,20 @@ export default function SpaceForm({ onAdd }) {
     setError(null);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const message = validateSpace(form);
     if (message) {
       setError(message);
       return;
     }
-    onAdd({
+    const saved = await onAdd({
       number: form.number.trim(),
       pricePerHour: Number(form.pricePerHour),
       capacity: Number(form.capacity),
       floor: Number(form.floor),
     });
-    setForm(EMPTY_FORM);
+    if (saved) setForm(EMPTY_FORM);
   };
 
   return (
@@ -39,6 +39,7 @@ export default function SpaceForm({ onAdd }) {
       <h2>Добавить место</h2>
       <form onSubmit={handleSubmit} className="add-form" noValidate>
         <input
+          aria-label="Номер места"
           name="number"
           type="text"
           placeholder="Номер (например, A1)"
@@ -46,6 +47,7 @@ export default function SpaceForm({ onAdd }) {
           onChange={handleChange}
         />
         <input
+          aria-label="Этаж"
           name="floor"
           type="number"
           placeholder="Этаж"
@@ -55,6 +57,7 @@ export default function SpaceForm({ onAdd }) {
           onChange={handleChange}
         />
         <input
+          aria-label="Тариф, BYN за час"
           name="pricePerHour"
           type="number"
           placeholder="Цена за час"
@@ -63,6 +66,7 @@ export default function SpaceForm({ onAdd }) {
           onChange={handleChange}
         />
         <input
+          aria-label="Вместимость"
           name="capacity"
           type="number"
           placeholder="Вместимость"

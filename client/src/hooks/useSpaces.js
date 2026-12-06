@@ -20,9 +20,9 @@ export const PAGE_SIZE = 6;
  * - POST, PUT, DELETE с оптимистичным обновлением;
  * - occupy / release с оптимистичным обновлением и откатом.
  */
-export default function useSpaces({ search, available, sort }, notify, currentUserId) {
+export default function useSpaces({ search, available, sort, floor }, notify, currentUserId) {
   const [reloadKey, setReloadKey] = useState(0);
-  const requestKey = `${search}|${available}|${sort}|${reloadKey}`;
+  const requestKey = `${search}|${available}|${sort}|${floor}|${reloadKey}`;
 
   const [result, setResult] = useState({
     key: null,
@@ -36,6 +36,8 @@ export default function useSpaces({ search, available, sort }, notify, currentUs
   const [stats, setStats] = useState(null);
 
   const itemsRef = useRef([]);
+  const loadedRange = useRef({ filter: null, length: PAGE_SIZE });
+  const filterKey = JSON.stringify([search, available, sort, floor, currentUserId, filterKey]);
   const moreControllerRef = useRef(null);
 
   useEffect(() => {
@@ -45,11 +47,23 @@ export default function useSpaces({ search, available, sort }, notify, currentUs
   // Первая страница
   useEffect(() => {
     const controller = new AbortController();
-    fetchSpaces(
-      { search, available, sort, limit: PAGE_SIZE, offset: 0 },
-      controller.signal
-    )
+    const previous = loadedRange.current;
+    const target = previous.filter === filterKey ? previous.length : PAGE_SIZE;
+    async function readVisibleRange() {
+      const items = [];
+      let page;
+      do {
+        page = await fetchSpaces({
+          search, available, sort, floor, limit: Math.min(100, target - items.length),
+          offset: items.length,
+        }, controller.signal);
+        items.push(...page.items);
+      } while (items.length < target && page.items.length && page.hasMore);
+      return { items, total: page.total, hasMore: page.hasMore };
+    }
+    readVisibleRange()
       .then(({ items, total, hasMore }) => {
+        loadedRange.current = { filter: filterKey, length: Math.max(items.length, PAGE_SIZE) };
         const withMine = items.map((s) => ({
           ...s,
           isMine: currentUserId != null && s.occupiedByUserId === currentUserId,
@@ -71,7 +85,7 @@ export default function useSpaces({ search, available, sort }, notify, currentUs
       controller.abort();
       moreControllerRef.current?.abort();
     };
-  }, [search, available, sort, requestKey, currentUserId]);
+  }, [search, available, sort, floor, requestKey, currentUserId, filterKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -102,6 +116,7 @@ export default function useSpaces({ search, available, sort }, notify, currentUs
         available,
         sort,
         limit: PAGE_SIZE,
+        floor,
         offset: itemsRef.current.length,
       },
       controller.signal
@@ -116,6 +131,7 @@ export default function useSpaces({ search, available, sort }, notify, currentUs
               ...s,
               isMine: currentUserId != null && s.occupiedByUserId === currentUserId,
             }));
+          loadedRange.current = { filter: filterKey, length: prev.items.length + next.length };
           return {
             ...prev,
             items: [...prev.items, ...next],
@@ -130,7 +146,7 @@ export default function useSpaces({ search, available, sort }, notify, currentUs
           setMore({ key, loading: false, error: getErrorMessage(err) });
         }
       });
-  }, [requestKey, search, available, sort, currentUserId]);
+  }, [requestKey, search, available, sort, floor, currentUserId, filterKey]);
 
   const track = useCallback(async (id, request) => {
     setPending((prev) => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
@@ -279,7 +295,7 @@ export default function useSpaces({ search, available, sort }, notify, currentUs
       );
 
       try {
-        const updated = await track(id, () => occupySpace(id));
+        const updated = await track(id, () => occupySpace(id, before.pricePerHour));
         patchItems((items) =>
           items.map((i) =>
             i.id === id ? { ...updated, isMine: true } : i
@@ -320,13 +336,15 @@ export default function useSpaces({ search, available, sort }, notify, currentUs
       );
 
       try {
-        const updated = await track(id, () => releaseSpace(id));
+        const updated = await track(id, () => releaseSpace(id, before.occupiedBy?.since));
         patchItems((items) =>
           items.map((i) =>
             i.id === id ? { ...updated, isMine: false } : i
           )
         );
-        notify('success', `Место ${before.number} освобождено`);
+        notify('success', updated.receipt
+          ? `Расчёт за место ${before.number}: ${updated.receipt.hours} ч · ${updated.receipt.totalPrice} BYN`
+          : `Место ${before.number} освобождено`);
         refreshStats();
         return true;
       } catch (error) {

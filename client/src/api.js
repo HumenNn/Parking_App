@@ -48,14 +48,14 @@ const normalizeSpace = (space) => ({
   occupiedByUserId: space.occupiedBy?.userId ?? space.occupiedByUserId ?? null,
 });
 
-export const fetchSpaces = ({ search, available, sort, limit, offset }, signal) =>
+export const fetchSpaces = ({ search, available, sort, limit, offset, floor }, signal) =>
   api.get('/spaces', {
     params: {
       ...(search ? { search } : {}),
       ...(available && available !== 'all' ? { available } : {}),
       ...(sort && sort !== 'id' ? { sort } : {}),
       limit,
-      offset
+      offset, floor: floor || undefined
     },
     signal
   }).then(response => ({
@@ -64,8 +64,13 @@ export const fetchSpaces = ({ search, available, sort, limit, offset }, signal) 
     hasMore: response.data.meta.hasMore
   }));
 
-export const fetchStats = signal =>
-  api.get('/spaces/stats', { signal }).then(response => response.data);
+export async function fetchStats(signal) {
+  const [stats, mine] = await Promise.all([
+    api.get('/spaces/stats', { signal }),
+    api.get('/spaces/mine', { signal }),
+  ]);
+  return { ...stats.data, mine: mine.data };
+}
 
 export const createSpace = space =>
   api.post('/spaces', space).then(response => normalizeSpace(response.data));
@@ -76,11 +81,11 @@ export const updateSpace = (id, changes) =>
 export const deleteSpace = id => api.delete(`/spaces/${id}`);
 
 
-export const occupySpace = id =>
-  api.post(`/spaces/${id}/occupy`).then(r => normalizeSpace(r.data));
+export const occupySpace = (id, expectedPrice) =>
+  api.post(`/spaces/${id}/occupy`, { expectedPrice }).then(r => normalizeSpace(r.data));
 
-export const releaseSpace = id =>
-  api.post(`/spaces/${id}/release`).then(r => normalizeSpace(r.data));
+export const releaseSpace = (id, since) =>
+  api.post(`/spaces/${id}/release`, { since }).then(r => normalizeSpace(r.data));
 
 export const isCanceled = error => axios.isCancel(error);
 
@@ -104,5 +109,8 @@ export const fetchUsers = () =>
 
 export const updateUserMaxSpaces = (id, maxSpaces) =>
   api.patch(`/users/${id}/max-spaces`, { maxSpaces }).then((r) => r.data);
+
+export const fetchReceipts = signal => api.get('/spaces/receipts', { signal }).then(r => r.data);
+export const payReceipt = receipt => api.post(`/spaces/${receipt.spaceId}/receipts/${receipt.id}/pay`);
 
 export default api;

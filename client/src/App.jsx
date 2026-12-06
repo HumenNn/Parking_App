@@ -27,7 +27,7 @@ function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1>🅿️ Парковка — управление местами</h1>
+        <h1><span className="parking-sign" aria-hidden="true">P</span> Городская парковка</h1>
         <div className="header-actions">
           <button
             type="button"
@@ -35,7 +35,7 @@ function App() {
             onClick={toggleTheme}
             title={theme === 'light' ? 'Тёмная тема' : 'Светлая тема'}
           >
-            {theme === 'light' ? '🌙' : '☀️'}
+            {theme === 'light' ? 'Ночь' : 'День'}
           </button>
           {user && (
             <div className="user-box">

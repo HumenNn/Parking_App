@@ -7,27 +7,26 @@ const ParkingSpace = require('./models/parkingspace');
 async function seed() {
   await connectDB();
 
-  await User.deleteMany({});
-  await ParkingSpace.deleteMany({});
+  await Promise.all([User.init(), ParkingSpace.init()]);
 
   const adminHash = await bcrypt.hash('Admin123!', 10);
   const userHash = await bcrypt.hash('User123!', 10);
 
-  await User.create({
+  await User.updateOne({ email: 'admin@parking.local' }, { $setOnInsert: {
     email: 'admin@parking.local',
     passwordHash: adminHash,
     role: 'admin',
     maxSpaces: 10,
     profile: { name: 'Админ', phone: '+375291112233' },
-  });
+  } }, { upsert: true });
 
-  await User.create({
+  await User.updateOne({ email: 'user@parking.local' }, { $setOnInsert: {
     email: 'user@parking.local',
     passwordHash: userHash,
     role: 'user',
     maxSpaces: 2,
     profile: { name: 'Иван', phone: '+375297776655' },
-  });
+  } }, { upsert: true });
 
   const spaces = [];
   for (let floor = 1; floor <= 3; floor++) {
@@ -44,7 +43,10 @@ async function seed() {
     }
   }
 
-  await ParkingSpace.insertMany(spaces);
+  for (const space of spaces) {
+    await ParkingSpace.updateOne({ number: space.number, floor: space.floor },
+      { $setOnInsert: space }, { upsert: true });
+  }
 
   console.log('Seed done');
   console.log('admin@parking.local / Admin123!');

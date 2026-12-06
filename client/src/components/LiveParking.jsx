@@ -10,20 +10,20 @@ const actions = {
   released: 'освобождено',
 };
 const clock = new Intl.DateTimeFormat('ru', { timeStyle: 'medium' });
+const socketOrigin = API_URL.startsWith('/') ? undefined : new URL(API_URL).origin;
 
-export default function LiveParking({ token, reload, isSyncing }) {
+export default function LiveParking({ token, reload, isSyncing, floor, floors = [], onFloor }) {
   const [status, setStatus] = useState('Подключение…');
-  const [floor, setFloor] = useState(1);
   const [count, setCount] = useState(null);
   const [events, setEvents] = useState([]);
   const [revision, setRevision] = useState(0);
   const syncedRevision = useRef(0);
   const connection = useRef(null);
-  const subscription = useRef({ floor: 1, request: 0 });
+  const subscription = useRef({ floor: 0, request: 0 });
   const nextEvent = useRef(0);
 
   useEffect(() => {
-    const socket = io(API_URL, { auth: { token }, autoConnect: false });
+    const socket = io(socketOrigin, { auth: { token }, autoConnect: false });
 
     function log(text, at = new Date()) {
       const event = { id: ++nextEvent.current, text, time: clock.format(at) };
@@ -61,13 +61,15 @@ export default function LiveParking({ token, reload, isSyncing }) {
       }
     });
     socket.on('session:expired', () => window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT)));
+    socket.on('account:changed', () => setRevision((current) => current + 1));
     socket.on('spaces:changed', () => setRevision((current) => current + 1));
     socket.on('floor:presence', (event) => {
       if (event.floor !== subscription.current.floor) return;
       setCount(event.count);
-      log(event.action === 'joined' ? 'Пользователь подключился' : 'Пользователь отключился');
+      log(event.action === 'joined' ? 'Открыто табло этажа' : 'Закрыто табло этажа');
     });
     socket.on('floor:activity', (event) => {
+      if (subscription.current.floor !== 0 && event.floor !== subscription.current.floor && event.previousFloor !== subscription.current.floor) return;
       log(`Место ${event.number} ${actions[event.action]} · этаж ${event.floor}`, new Date(event.at));
     });
 
@@ -91,8 +93,9 @@ export default function LiveParking({ token, reload, isSyncing }) {
   function selectFloor(event) {
     const selected = Number(event.target.value);
     subscription.current.floor = selected;
-    setFloor(selected);
+    onFloor(selected);
     setCount(null);
+    setStatus('Подключение…');
     setEvents([]);
     if (connection.current?.socket.connected) connection.current.subscribe();
   }
@@ -100,7 +103,7 @@ export default function LiveParking({ token, reload, isSyncing }) {
   return (
     <section className="card live-parking" aria-label="Уведомления парковки">
       <div className="live-header">
-        <h2>События парковки</h2>
+        <h2>Табло этажа</h2>
         <span className="live-status" role="status">
           <span aria-hidden="true" className={count === null ? 'live-dot' : 'live-dot online'} />
           {status}
@@ -108,14 +111,15 @@ export default function LiveParking({ token, reload, isSyncing }) {
       </div>
       <div className="live-controls">
         <label>
-          Этаж{' '}
+          Показать этаж{' '}
           <select value={floor} onChange={selectFloor}>
-            {Array.from({ length: 50 }, (_, index) => index + 1).map((value) => (
+            <option value={0}>Вся парковка</option>
+            {[...new Set([...floors, ...(floor ? [floor] : [])])].map((value) => (
               <option key={value} value={value}>{value}</option>
             ))}
           </select>
         </label>
-        <span>Подключений: <strong>{count ?? '—'}</strong></span>
+        <span>Открытых табло: <strong>{count ?? '—'}</strong></span>
         {status.includes('Повторить') && (
           <button type="button" onClick={() => connection.current?.subscribe()}>
             Повторить подписку
@@ -123,7 +127,7 @@ export default function LiveParking({ token, reload, isSyncing }) {
         )}
       </div>
       <ul className="live-events" aria-live="polite">
-        {events.length === 0 && <li>На этом этаже пока нет новых событий.</li>}
+        {events.length === 0 && <li>Пока нет новых событий.</li>}
         {events.map(({ id, text, time }) => (
           <li key={id}><time>{time}</time><span>{text}</span></li>
         ))}

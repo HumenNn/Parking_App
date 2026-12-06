@@ -8,8 +8,7 @@ export default function UsersAdmin({ notify }) {
   const [saving, setSaving] = useState({});
 
   const load = () => {
-    setLoading(true);
-    setError(null);
+
     fetchUsers()
       .then(setUsers)
       .catch((e) => setError(getErrorMessage(e)))
@@ -61,7 +60,7 @@ export default function UsersAdmin({ notify }) {
         <h2>Пользователи</h2>
         <div className="placeholder placeholder-error">
           {error}
-          <button type="button" className="btn-primary" onClick={load}>
+          <button type="button" className="btn-primary" onClick={() => { setError(null); setLoading(true); load(); }}>
             Повторить
           </button>
         </div>
