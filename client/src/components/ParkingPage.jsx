@@ -221,7 +221,7 @@ export default function ParkingPage({ user, token, notify }) {
 
   return (
     <main className="container">
-      <LiveParking token={token} floor={floor} floors={stats?.floors} onFloor={setFloor} reload={reload} isSyncing={isSyncing} />
+      <LiveParking token={token} canEdit={canEdit} floor={floor} floors={stats?.floors} onFloor={setFloor} reload={reload} isSyncing={isSyncing} />
       {canEdit ? (
         <SpaceForm onAdd={addSpace} />
       ) : (

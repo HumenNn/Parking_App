@@ -696,9 +696,6 @@ button.primary:hover {
 .live-status { display: inline-flex; align-items: center; gap: 0.45rem; }
 .live-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #a3793b; }
 .live-dot.online { background: #219869; }
-.live-events { margin: 0.8rem 0 0; padding: 0; list-style: none; }
-.live-events li { display: flex; gap: 0.8rem; padding: 0.2rem 0; font-size: 0.9rem; }
-.live-events time { opacity: 0.75; font-variant-numeric: tabular-nums; }
 
 .parking-sign {
   display: inline-grid;
@@ -713,7 +710,7 @@ button.primary:hover {
 }
 .app-header { border-bottom: 4px solid #e8bc43; flex-wrap: wrap; }
 .theme-toggle { width: auto; padding: 0 .75rem; border-radius: 3px; font-size: .9rem; }
-.space-number, .seat, .live-events time { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.space-number, .seat { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .space-list > li { border-radius: 0; border-left-width: 4px; }
 :focus-visible { outline: 3px solid var(--mine); outline-offset: 3px; }
 @media (max-width: 650px) {
@@ -728,3 +725,22 @@ button.primary:hover {
 .seat { width: 5.2rem; height: 4.7rem; display: inline-grid; align-content: center; gap: .15rem; border-radius: 0; border-top: 0; }
 .seat strong { font-size: 1.15rem; }
 .seat small { font: .72rem/1.2 system-ui, sans-serif; color: var(--text); }
+
+.floor-chat, .floor-chat-hint { margin-top: 1rem; }
+.floor-chat { display: grid; gap: .75rem; }
+.floor-chat h3 { font-size: 1rem; }
+.report-form { display: grid; gap: .6rem; max-width: 35rem; }
+.report-form label { display: grid; gap: .25rem; }
+.report-form input, .report-form select, .report-form textarea {
+  width: 100%; padding: .5rem; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); color: var(--text); background: var(--bg-muted);
+}
+.report-form button { justify-self: start; }
+.report-list, .report-thread ol { list-style: none; display: grid; gap: .5rem; }
+.report-list button { width: 100%; text-align: left; }
+.report-list button[aria-pressed='true'] { border-inline-start: 4px solid var(--primary); }
+.report-thread { display: grid; gap: .75rem; border-top: 1px solid var(--border); padding-top: .75rem; }
+.report-thread li { background: var(--bg-muted); padding: .55rem .75rem; overflow-wrap: anywhere; }
+.report-thread time { color: var(--text-secondary); font-size: .85rem; }
+.report-thread li p { white-space: pre-wrap; }
+.report-thread > button { justify-self: start; }

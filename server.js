@@ -122,7 +122,7 @@ app.use((err, req, res, next) => {
 });
 
 connectDB()
-  .then(() => require('./models/parkingspace').init())
+  .then(() => Promise.all([require('./models/parkingspace').init(), require('./models/FloorReport').init()]))
   .then(() => {
     server.listen(PORT, () => {
       console.log(`Сервер запущен на http://localhost:${PORT}`);

@@ -1,6 +1,9 @@
 const { Server } = require('socket.io');
 const { verifyToken } = require('./middleware/auth');
 
+const { attachFloorReports, dispatcherRoom } = require('./floorReports');
+const User = require('./models/user');
+
 const floorRoom = (floor) => `floor:${floor}`;
 
 function attachRealtime(server, allowedOrigins) {
@@ -32,42 +35,36 @@ function attachRealtime(server, allowedOrigins) {
       socket.disconnect(true);
     }, Math.max(0, socket.data.expiresAt - Date.now()));
 
-    socket.on('floor:subscribe', (floor, acknowledge) => {
+    let subscription = 0;
+    attachFloorReports(io, socket);
+    socket.on('floor:subscribe', async (floor, acknowledge) => {
       if (typeof acknowledge !== 'function') return;
       if (!Number.isInteger(floor) || floor < 0 || floor > 50) {
         return acknowledge({ ok: false, error: 'Выберите этаж от 1 до 50' });
       }
 
-      const previous = socket.data.floor;
-      if (previous !== floor) {
+      const request = ++subscription;
+      try {
+        const user = await User.findById(socket.data.userId).select('role').lean();
+        if (!user || !socket.connected || request !== subscription) {
+          return acknowledge({ ok: false, error: 'Подписка больше не актуальна' });
+        }
+        const previous = socket.data.floor;
         if (previous !== undefined) {
           socket.leave(floorRoom(previous));
-          emitPresence(previous, 'left');
+          socket.leave(dispatcherRoom(previous));
         }
         socket.join(floorRoom(floor));
+        if (floor && user.role === 'admin') socket.join(dispatcherRoom(floor));
         socket.data.floor = floor;
-        socket.to(floorRoom(floor)).emit('floor:presence', presence(floor, 'joined'));
+        acknowledge({ ok: true });
+      } catch {
+        acknowledge({ ok: false, error: 'Подписка временно недоступна' });
       }
-      acknowledge({ ok: true, count: roomSize(floor) });
     });
 
-    socket.on('disconnect', () => {
-      clearTimeout(expiry);
-      if (socket.data.floor !== undefined) emitPresence(socket.data.floor, 'left');
-    });
+    socket.on('disconnect', () => clearTimeout(expiry));
   });
-
-  function roomSize(floor) {
-    return io.sockets.adapter.rooms.get(floorRoom(floor))?.size ?? 0;
-  }
-
-  function presence(floor, action) {
-    return { floor, action, count: roomSize(floor) };
-  }
-
-  function emitPresence(floor, action) {
-    io.to(floorRoom(floor)).emit('floor:presence', presence(floor, action));
-  }
 
   function publishSpaceChange(action, space, previousFloor) {
     const { floor, number } = space;

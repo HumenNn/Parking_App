@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const ParkingSpace = require('../models/parkingspace');
 const User = require('../models/user');
+const FloorReport = require('../models/FloorReport');
 const { authMiddleware, isAdmin } = require('../middleware/auth');
 
 const router = express.Router();
@@ -82,12 +83,13 @@ router.get('/', async (req, res) => {
 
 router.get('/stats', async (req, res) => {
   try {
-    const [total, available, floors] = await Promise.all([
+    const [total, available, floors, reportedFloors] = await Promise.all([
       ParkingSpace.countDocuments(),
       ParkingSpace.countDocuments({ isAvailable: true }),
       ParkingSpace.distinct('floor'),
+      FloorReport.distinct('floor'),
     ]);
-    res.json({ total, available, occupied: total - available, floors: floors.sort((a, b) => a - b) });
+    res.json({ total, available, occupied: total - available, floors: [...new Set([...floors, ...reportedFloors])].sort((a, b) => a - b) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
