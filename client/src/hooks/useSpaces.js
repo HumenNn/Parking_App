@@ -37,7 +37,7 @@ export default function useSpaces({ search, available, sort, floor }, notify, cu
 
   const itemsRef = useRef([]);
   const loadedRange = useRef({ filter: null, length: PAGE_SIZE });
-  const filterKey = JSON.stringify([search, available, sort, floor, currentUserId, filterKey]);
+  const filterKey = JSON.stringify([search, available, sort, floor, currentUserId]);
   const moreControllerRef = useRef(null);
 
   useEffect(() => {
