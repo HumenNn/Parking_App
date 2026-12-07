@@ -1,6 +1,7 @@
 require('dotenv').config();
 const { createServer } = require('node:http');
 const attachRealtime = require('./realtime');
+const { bodyObject, emailAddress, integer, invalid, personName, phoneNumber } = require('./middleware/validation');
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
@@ -10,6 +11,7 @@ const authRoutes = require('./routes/auth');
 const spacesRoutes = require('./routes/spaces');
 const { authMiddleware, isAdmin } = require('./middleware/auth');
 const User = require('./models/user');
+const { accountStats, accountAgeDays, EMPTY_STATS } = require('./models/accountStats');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -33,7 +35,7 @@ app.use(
     allowedHeaders: ['Content-Type', 'Authorization'],
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: '16kb' }));
 
 app.use('/auth', authRoutes);
 app.use('/spaces', spacesRoutes);
@@ -50,21 +52,60 @@ app.get('/profile', authMiddleware, async (req, res) => {
   }
 });
 
-app.get('/users', authMiddleware, isAdmin, async (req, res) => {
-  try {
-    const users = await User.find().sort({ createdAt: 1 });
-    res.json({ data: users });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+app.patch('/profile', authMiddleware, async (req, res) => {
+  const validators = {
+    email: emailAddress,
+    name: value => personName(value, 'Имя'),
+    surname: value => personName(value, 'Фамилия', true),
+    phone: phoneNumber,
+  };
+  const entries = Object.entries(bodyObject(req.body));
+  if (!entries.length || entries.some(([key]) => !Object.hasOwn(validators, key))) {
+    invalid('Можно изменить email, имя, фамилию и телефон');
   }
+  const updates = Object.fromEntries(entries.map(([key, value]) => [
+    key === 'email' ? key : `profile.${key}`, validators[key](value),
+  ]));
+
+  try {
+    const user = await User.findByIdAndUpdate(
+      req.user.id, { $set: updates }, { new: true, runValidators: true },
+    );
+    if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+    res.json({ success: true, data: user });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ error: 'Email уже используется' });
+    throw error;
+  }
+});
+
+app.get('/profile/stats', authMiddleware, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const user = await User.findById(req.user.id).select('createdAt');
+  if (!user) return res.status(404).json({ error: 'Пользователь не найден' });
+  const stats = await accountStats(user._id);
+  res.json({ data: {
+    createdAt: user.createdAt,
+    ageDays: accountAgeDays(user.createdAt),
+    ...(stats.get(user.id) ?? EMPTY_STATS),
+  } });
+});
+
+app.get('/users', authMiddleware, isAdmin, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const [users, stats] = await Promise.all([User.find().sort({ createdAt: 1 }), accountStats()]);
+  const now = Date.now();
+  res.json({ data: users.map(user => ({
+    ...user.toJSON(),
+    ageDays: accountAgeDays(user.createdAt, now),
+    stats: stats.get(user.id) ?? EMPTY_STATS,
+  })) });
 });
 
 app.patch('/users/:id/max-spaces', authMiddleware, isAdmin, async (req, res) => {
   try {
-    const { maxSpaces } = req.body;
-    if (!Number.isInteger(maxSpaces) || maxSpaces < 0 || maxSpaces > 50) {
-      return res.status(400).json({ error: 'maxSpaces: целое число от 0 до 50' });
-    }
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.status(400).json({ error: 'Некорректный ID пользователя' });
+    const maxSpaces = integer(bodyObject(req.body).maxSpaces, 'Лимит мест', 0, 50);
     const user = await User.findByIdAndUpdate(
       req.params.id,
       { maxSpaces },
@@ -79,7 +120,7 @@ app.patch('/users/:id/max-spaces', authMiddleware, isAdmin, async (req, res) => 
       maxSpaces: user.maxSpaces,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    throw err;
   }
 });
 
@@ -113,12 +154,16 @@ app.use((err, req, res, next) => {
     return res.status(400).json({ error: `Некорректное значение поля ${err.path}` });
   }
   if (err.code === 11000) {
+    if (err.keyPattern?.number && err.keyPattern?.floor) {
+      return res.status(409).json({ error: 'Место с таким номером уже есть на этом этаже' });
+    }
     return res.status(409).json({ error: 'Значение уже используется' });
   }
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Некорректный JSON' });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Слишком большой запрос' });
+  if (err.status === 400) return res.status(400).json({ error: err.message });
   console.error(err);
-  res.status(500).json({ error: err.message || 'Внутренняя ошибка сервера' });
+  res.status(500).json({ error: 'Внутренняя ошибка сервера' });
 });
 
 connectDB()

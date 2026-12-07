@@ -29,10 +29,17 @@ async function seed() {
   } }, { upsert: true });
 
   const spaces = [];
+  const numbers = ['A1', 'B2', 'B3', 'B4', 'C7', 'C8'];
   for (let floor = 1; floor <= 3; floor++) {
-    for (let n = 1; n <= 6; n++) {
+    for (const [index, number] of numbers.entries()) {
+      const current = await ParkingSpace.exists({ number, floor });
+      if (!current) {
+        const oldNumber = String(index + 1).padStart(2, '0');
+        // Use the collection directly so the legacy identifier is matched as stored.
+        await ParkingSpace.collection.updateOne({ number: oldNumber, floor }, { $set: { number } });
+      }
       spaces.push({
-        number: String(n).padStart(2, '0'),
+        number,
         floor,
         pricePerHour: 5 + floor,
         capacity: 1,

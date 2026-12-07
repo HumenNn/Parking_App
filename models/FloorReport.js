@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { MAX_FLOOR } = require('./parkingRules');
 
 const message = new mongoose.Schema({
   key: { type: String, required: true },
@@ -9,7 +10,7 @@ const message = new mongoose.Schema({
 }, { _id: false });
 
 const schema = new mongoose.Schema({
-  floor: { type: Number, required: true },
+  floor: { type: Number, required: true, min: 1, max: MAX_FLOOR, validate: Number.isInteger },
   owner: { type: mongoose.Schema.Types.ObjectId, required: true },
   key: { type: String, required: true },
   category: { type: String, enum: ['blocked', 'occupied', 'equipment', 'other'], required: true },

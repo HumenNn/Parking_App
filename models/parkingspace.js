@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const toJSON = require('./toJSON');
+const { MAX_FLOOR, SPACE_NUMBER } = require('./parkingRules');
 
 const historySchema = new mongoose.Schema(
   {
@@ -35,12 +36,14 @@ const parkingSpaceSchema = new mongoose.Schema(
       required: true,
       trim: true,
       maxlength: 20,
+      uppercase: true,
+      match: SPACE_NUMBER,
     },
     floor: {
       type: Number,
       required: true,
       min: 1,
-      max: 50,
+      max: MAX_FLOOR,
       validate: Number.isInteger,
       default: 1,
     },
@@ -78,6 +81,7 @@ parkingSpaceSchema.index({ number: 1, floor: 1 }, { unique: true });
 parkingSpaceSchema.index({ tags: 1 });
 parkingSpaceSchema.index({ isAvailable: 1 });
 parkingSpaceSchema.index({ 'occupiedBy.userId': 1 });
+parkingSpaceSchema.index({ 'history.userId': 1 });
 
 // Один слот лимита водителя может принадлежать только одной активной брони.
 parkingSpaceSchema.index({ 'occupiedBy.userId': 1, 'occupiedBy.slot': 1 }, {

@@ -3,6 +3,7 @@ const { verifyToken } = require('./middleware/auth');
 
 const { attachFloorReports, dispatcherRoom } = require('./floorReports');
 const User = require('./models/user');
+const { MAX_FLOOR } = require('./models/parkingRules');
 
 const floorRoom = (floor) => `floor:${floor}`;
 
@@ -39,8 +40,8 @@ function attachRealtime(server, allowedOrigins) {
     attachFloorReports(io, socket);
     socket.on('floor:subscribe', async (floor, acknowledge) => {
       if (typeof acknowledge !== 'function') return;
-      if (!Number.isInteger(floor) || floor < 0 || floor > 50) {
-        return acknowledge({ ok: false, error: 'Выберите этаж от 1 до 50' });
+      if (!Number.isInteger(floor) || floor < 0 || floor > MAX_FLOOR) {
+        return acknowledge({ ok: false, error: `Выберите этаж от 1 до ${MAX_FLOOR}` });
       }
 
       const request = ++subscription;

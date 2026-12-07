@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import validateSpace from '../utils/validateSpace';
+import validateSpace, { MAX_FLOOR } from '../utils/validateSpace';
 
 function SpaceItem({
   space,
@@ -86,7 +86,7 @@ function SpaceItem({
             name="floor"
             type="number"
             min="1"
-            max="50"
+            max={MAX_FLOOR}
             value={draft.floor}
             onChange={handleChange}
             aria-label="Этаж"
@@ -186,7 +186,9 @@ function SpaceItem({
             <button
               type="button"
               className="danger"
-              onClick={() => onRemove(space.id)}
+              onClick={() => {
+                if (window.confirm(`Удалить место ${space.number} на этаже ${space.floor}?`)) onRemove(space.id);
+              }}
               disabled={locked}
             >
               Удалить

@@ -1,8 +1,13 @@
+export const MAX_FLOOR = 10;
+
 export default function validateSpace({ number, pricePerHour, capacity, floor }) {
-  if (!String(number ?? '').trim()) return 'Введите номер места';
+  if (String(number ?? '').trim().length > 20) return 'Номер места — не больше 20 символов';
+  if (!/^[A-Z][1-9]\d*$/i.test(String(number ?? '').trim())) {
+    return 'Номер места — латинская буква и число от 1, например A1';
+  }
 
   const price = Number(pricePerHour);
-  if (!Number.isInteger(price) || price < 1) {
+  if (!Number.isSafeInteger(price) || price < 1) {
     return 'Цена за час — целое число больше 0';
   }
 
@@ -12,8 +17,8 @@ export default function validateSpace({ number, pricePerHour, capacity, floor })
   }
 
   const fl = Number(floor);
-  if (!Number.isInteger(fl) || fl < 1 || fl > 50) {
-    return 'Этаж — целое число от 1 до 50';
+  if (!Number.isInteger(fl) || fl < 1 || fl > MAX_FLOOR) {
+    return `Этаж — целое число от 1 до ${MAX_FLOOR}`;
   }
 
   return null;

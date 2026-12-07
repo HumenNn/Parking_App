@@ -5,9 +5,10 @@ import FloorChat from './FloorChat';
 
 const socketOrigin = API_URL.startsWith('/') ? undefined : new URL(API_URL).origin;
 
-export default function LiveParking({ token, reload, isSyncing, floor, floors = [], onFloor, canEdit }) {
+export default function LiveParking({ token, reload, isSyncing, floor, canEdit }) {
   const [status, setStatus] = useState('Подключение…');
-  const [ready, setReady] = useState(false);
+  const [subscribedFloor, setSubscribedFloor] = useState(null);
+  const ready = subscribedFloor === floor;
   const [reportsRevision, setReportsRevision] = useState(0);
   const [revision, setRevision] = useState(0);
   const syncedRevision = useRef(0);
@@ -21,7 +22,7 @@ export default function LiveParking({ token, reload, isSyncing, floor, floors = 
       const request = ++requests;
       socket.timeout(5000).emit('floor:subscribe', selectedFloor.current, (error, reply) => {
         if (request !== requests || !socket.connected) return;
-        setReady(!error && reply?.ok === true);
+        setSubscribedFloor(!error && reply?.ok ? selectedFloor.current : null);
         setStatus(error || !reply?.ok ? 'Нет связи с этажом' : 'Подключено');
       });
     }
@@ -32,7 +33,7 @@ export default function LiveParking({ token, reload, isSyncing, floor, floors = 
       setRevision(n => n + 1);
     });
     socket.on('disconnect', () => {
-      setReady(false);
+      setSubscribedFloor(null);
       setStatus(socket.active ? 'Переподключение…' : 'Отключено');
     });
     socket.on('connect_error', (error) => {
@@ -66,42 +67,25 @@ export default function LiveParking({ token, reload, isSyncing, floor, floors = 
     return () => clearTimeout(timer);
   }, [isSyncing, reload, revision]);
 
-  function selectFloor(event) {
-    selectedFloor.current = Number(event.target.value);
-    onFloor(selectedFloor.current);
-    setReady(false);
-    if (connection.current?.socket.connected) {
-      setStatus('Подключение…');
-      connection.current.subscribe();
-    }
-  }
+  useEffect(() => {
+    selectedFloor.current = floor;
+    if (connection.current?.socket.connected) connection.current.subscribe();
+  }, [floor]);
 
   return (
-    <section className="card live-parking" aria-label="Связь с диспетчером">
-      <div className="live-header">
-        <h2>{canEdit ? 'Обращения по этажам' : 'Связь с диспетчером'}</h2>
-        <span className="live-status" role="status">
-          <span aria-hidden="true" className={ready ? 'live-dot online' : 'live-dot'} />
-          {status}
-        </span>
-      </div>
-      <div className="live-controls">
-        <label>
-          Показать этаж{' '}
-          <select value={floor} onChange={selectFloor}>
-            <option value={0}>Вся парковка</option>
-            {[...new Set([...floors, ...(floor ? [floor] : [])])].map(value => (
-              <option key={value} value={value}>{value}</option>
-            ))}
-          </select>
-        </label>
+    <details className="live-parking">
+      <summary>
+        <span>{canEdit ? 'Обращения по этажам' : 'Связь с диспетчером'}</span>
+        <span className="live-status" role="status">{ready ? 'Подключено' : status === 'Подключено' ? 'Подключение…' : status}</span>
+      </summary>
+      <div className="dispatch-content">
         {status === 'Нет связи с этажом' && <button type="button" onClick={() => connection.current?.subscribe()}>
           Повторить подключение
         </button>}
+        {floor ? <FloorChat key={floor} {...{ floor, canEdit, ready, reportsRevision, connection }} />
+          : <p className="floor-chat-hint">{canEdit ? 'Выберите этаж, чтобы увидеть его обращения.'
+            : 'Выберите этаж, чтобы сообщить о проблеме с местом, проездом или оборудованием.'}</p>}
       </div>
-      {floor ? <FloorChat key={floor} {...{ floor, canEdit, ready, reportsRevision, connection }} />
-        : <p className="floor-chat-hint">{canEdit ? 'Выберите этаж, чтобы увидеть его обращения.'
-          : 'Выберите этаж, чтобы сообщить о занятом месте, перекрытом проезде или неисправности.'}</p>}
-    </section>
+    </details>
   );
 }

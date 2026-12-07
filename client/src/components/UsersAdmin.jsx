@@ -1,36 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { fetchUsers, updateUserMaxSpaces, getErrorMessage } from '../api';
+import useAccountSnapshot from '../hooks/useAccountSnapshot';
+import formatAccountMoney from '../utils/accountMoney';
+import AccountAge from './AccountAge';
 
 export default function UsersAdmin({ notify }) {
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { data: users, error, retry } = useAccountSnapshot(fetchUsers);
   const [saving, setSaving] = useState({});
-
-  const load = () => {
-
-    fetchUsers()
-      .then(setUsers)
-      .catch((e) => setError(getErrorMessage(e)))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
 
   const changeMax = async (id, value) => {
     const maxSpaces = Number(value);
-    if (!Number.isInteger(maxSpaces) || maxSpaces < 0 || maxSpaces > 50) {
+    if (value === '' || !Number.isInteger(maxSpaces) || maxSpaces < 0 || maxSpaces > 50) {
       notify('error', 'Лимит: целое число от 0 до 50');
       return;
     }
     setSaving((s) => ({ ...s, [id]: true }));
     try {
       const updated = await updateUserMaxSpaces(id, maxSpaces);
-      setUsers((list) =>
-        list.map((u) => (u.id === id ? { ...u, maxSpaces: updated.maxSpaces } : u))
-      );
+      retry();
       notify('success', `Лимит для ${updated.email}: ${updated.maxSpaces}`);
     } catch (e) {
       notify('error', getErrorMessage(e));
@@ -43,71 +30,62 @@ export default function UsersAdmin({ notify }) {
     }
   };
 
-  if (loading) {
-    return (
-      <section className="card">
-        <h2>Пользователи</h2>
-        <div className="placeholder">
-          <span className="spinner" /> Загрузка…
-        </div>
-      </section>
-    );
-  }
-
-  if (error) {
-    return (
-      <section className="card">
-        <h2>Пользователи</h2>
-        <div className="placeholder placeholder-error">
-          {error}
-          <button type="button" className="btn-primary" onClick={() => { setError(null); setLoading(true); load(); }}>
-            Повторить
-          </button>
-        </div>
-      </section>
-    );
-  }
-
   return (
     <section className="card">
-      <h2>Пользователи — лимит мест</h2>
-      <table className="users-table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Email</th>
-            <th>Роль</th>
-            <th>Макс. мест</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((u) => (
-            <tr key={u.id}>
-              <td>{u.id}</td>
-              <td>{u.email}</td>
-              <td>{u.role}</td>
-              <td>
-                <input
-                  type="number"
-                  min="0"
-                  max="50"
-                  defaultValue={u.maxSpaces}
-                  disabled={Boolean(saving[u.id])}
-                  onBlur={(e) => {
-                    const v = Number(e.target.value);
-                    if (v !== u.maxSpaces) changeMax(u.id, v);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') e.target.blur();
-                  }}
-                  className="max-spaces-input"
-                />
-                {saving[u.id] && <span className="spinner spinner-sm" />}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <h2 id="users-admin-heading">Пользователи</h2>
+      {error && (
+        <div className="account-load-error">
+          <p role="status">{users ? 'Показаны данные последнего обновления. ' : ''}{error}</p>
+          <button type="button" className="btn-secondary" onClick={retry}>Повторить</button>
+        </div>
+      )}
+      {!users && !error && <p role="status">Загружаем пользователей…</p>}
+      {users?.length === 0 && <p>Пользователей пока нет.</p>}
+      {users?.length > 0 && (
+        <div className="users-table-scroll" tabIndex={0} role="region" aria-labelledby="users-admin-heading">
+          <table className="users-table">
+            <thead>
+              <tr>
+                <th scope="col">Пользователь</th>
+                <th scope="col">Занято мест</th>
+                <th scope="col">Оплачено за всё время</th>
+                <th scope="col">К оплате</th>
+                <th scope="col">Возраст аккаунта</th>
+                <th scope="col">Лимит мест</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map(user => (
+                <tr key={user.id}>
+                  <th scope="row" className="user-identity">
+                    <strong>{[user.profile?.name, user.profile?.surname].filter(Boolean).join(' ') || 'Имя не указано'}</strong>
+                    <span>{user.email}</span>
+                    <span>{user.role === 'admin' ? 'Администратор' : 'Водитель'}</span>
+                    <small>ID {user.id}</small>
+                  </th>
+                  <td>{user.stats.occupied}</td>
+                  <td>{formatAccountMoney(user.stats.paid)}</td>
+                  <td>{formatAccountMoney(user.stats.due)}</td>
+                  <td><AccountAge createdAt={user.createdAt} days={user.ageDays} /></td>
+                  <td>
+                    <form className="limit-form" onSubmit={(event) => {
+                      event.preventDefault();
+                      const value = new FormData(event.currentTarget).get('maxSpaces');
+                      if (value !== null && Number(value) !== user.maxSpaces) changeMax(user.id, value);
+                    }}>
+                      <input type="number" name="maxSpaces" min="0" max="50" required
+                        aria-label={`Лимит мест для ${user.email}`} defaultValue={user.maxSpaces}
+                        disabled={Boolean(saving[user.id])} className="max-spaces-input" />
+                      <button type="submit" disabled={Boolean(saving[user.id])}>Сохранить</button>
+                    </form>
+                    {saving[user.id] && <span className="spinner spinner-sm" aria-hidden="true" />}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </section>
   );
 }

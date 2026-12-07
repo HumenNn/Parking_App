@@ -3,7 +3,10 @@ const mongoose = require('mongoose');
 const ParkingSpace = require('../models/parkingspace');
 const User = require('../models/user');
 const FloorReport = require('../models/FloorReport');
+const { MAX_FLOOR } = require('../models/parkingRules');
 const { authMiddleware, isAdmin } = require('../middleware/auth');
+
+const { bodyObject, invalid, spaceFields, tagName, text } = require('../middleware/validation');
 
 const router = express.Router();
 router.param('id', (req, res, next, id) => {
@@ -12,15 +15,31 @@ router.param('id', (req, res, next, id) => {
 });
 
 const MAX_LIMIT = 100;
+const inventoryFloor = { $gte: 1, $lte: MAX_FLOOR };
+
+router.get('/occupied', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const rows = await ParkingSpace.find({ floor: inventoryFloor, isAvailable: false })
+    .select('floor number -_id')
+    .sort({ floor: 1, number: 1 })
+    .lean();
+  res.json({ data: rows.map(({ floor, number }) => ({ floor: floor ?? 1, number })) });
+});
+
+router.use(authMiddleware);
 
 router.get('/', async (req, res) => {
   try {
     const { search, available, sort, limit, offset, tag, floor } = req.query;
 
+    if (Object.values(req.query).some(value => typeof value !== 'string')) invalid('Каждый параметр должен быть задан одной строкой');
+    if (search !== undefined) text(search, 'Поиск', 80, { optional: true });
+    if (available !== undefined && !['true', 'false'].includes(available)) invalid('Доступность: нужно true или false');
+
     let pageLimit;
     if (limit !== undefined) {
       pageLimit = Number(limit);
-      if (!Number.isInteger(pageLimit) || pageLimit < 1 || pageLimit > MAX_LIMIT) {
+      if (!/^\d+$/.test(limit) || !Number.isSafeInteger(pageLimit) || pageLimit < 1 || pageLimit > MAX_LIMIT) {
         return res.status(400).json({ error: `limit должен быть от 1 до ${MAX_LIMIT}` });
       }
     }
@@ -28,14 +47,16 @@ router.get('/', async (req, res) => {
     let pageOffset = 0;
     if (offset !== undefined) {
       pageOffset = Number(offset);
-      if (!Number.isInteger(pageOffset) || pageOffset < 0) {
+      if (!/^\d+$/.test(offset) || !Number.isSafeInteger(pageOffset) || pageOffset < 0) {
         return res.status(400).json({ error: 'offset должен быть >= 0' });
       }
     }
 
-    const filter = {};
+    const filter = { floor: inventoryFloor };
     if (floor !== undefined) {
-      if (typeof floor !== 'string' || !/^([1-9]|[1-4][0-9]|50)$/.test(floor)) return res.status(400).json({ error: 'Этаж от 1 до 50' });
+      if (!/^[1-9]\d*$/.test(floor) || Number(floor) > MAX_FLOOR) {
+        return res.status(400).json({ error: `Этаж от 1 до ${MAX_FLOOR}` });
+      }
       filter.floor = Number(floor);
     }
     if (search && typeof search === 'string' && search.trim()) {
@@ -43,8 +64,7 @@ router.get('/', async (req, res) => {
     }
     if (available === 'true') filter.isAvailable = true;
     if (available === 'false') filter.isAvailable = false;
-    if (tag !== undefined && typeof tag !== 'string') return res.status(400).json({ error: 'Некорректная метка' });
-    if (tag) filter.tags = tag.toLowerCase();
+    if (tag !== undefined) filter.tags = tagName(tag);
 
     const sortMap = {
       id: { _id: 1 },
@@ -77,17 +97,17 @@ router.get('/', async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    throw err;
   }
 });
 
 router.get('/stats', async (req, res) => {
   try {
     const [total, available, floors, reportedFloors] = await Promise.all([
-      ParkingSpace.countDocuments(),
-      ParkingSpace.countDocuments({ isAvailable: true }),
-      ParkingSpace.distinct('floor'),
-      FloorReport.distinct('floor'),
+      ParkingSpace.countDocuments({ floor: inventoryFloor }),
+      ParkingSpace.countDocuments({ floor: inventoryFloor, isAvailable: true }),
+      ParkingSpace.distinct('floor', { floor: inventoryFloor }),
+      FloorReport.distinct('floor', { floor: inventoryFloor }),
     ]);
     res.json({ total, available, occupied: total - available, floors: [...new Set([...floors, ...reportedFloors])].sort((a, b) => a - b) });
   } catch (err) {
@@ -95,7 +115,7 @@ router.get('/stats', async (req, res) => {
   }
 });
 
-router.get('/mine', authMiddleware, async (req, res) => {
+router.get('/mine', async (req, res) => {
   const [count, user] = await Promise.all([
     ParkingSpace.countDocuments({ 'occupiedBy.userId': req.user.id }),
     User.findById(req.user.id).select('maxSpaces'),
@@ -104,7 +124,7 @@ router.get('/mine', authMiddleware, async (req, res) => {
   res.json({ count, limit: user.maxSpaces });
 });
 
-router.get('/receipts', authMiddleware, async (req, res) => {
+router.get('/receipts', async (req, res) => {
   const owner = new mongoose.Types.ObjectId(req.user.id);
   const receipts = await ParkingSpace.aggregate([
     { $match: { 'history.userId': owner } },
@@ -119,7 +139,7 @@ router.get('/receipts', authMiddleware, async (req, res) => {
   res.json(receipts);
 });
 
-router.post('/:id/receipts/:receipt/pay', authMiddleware, async (req, res) => {
+router.post('/:id/receipts/:receipt/pay', async (req, res) => {
   if (!mongoose.isObjectIdOrHexString(req.params.receipt)) return res.status(400).json({ error: 'Некорректный счёт' });
   const receipt = { _id: req.params.receipt, userId: req.user.id, paymentDue: true };
   const filter = { _id: req.params.id, history: { $elemMatch: receipt } };
@@ -147,64 +167,27 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-router.post('/', authMiddleware, isAdmin, async (req, res) => {
-  try {
-    const { number, isAvailable, pricePerHour, capacity, floor, tags } = req.body;
-
-    if (typeof number !== 'string' || !number.trim() || pricePerHour === undefined) {
-      return res.status(400).json({ error: 'Нужны number и pricePerHour' });
-    }
-
-    const space = await ParkingSpace.create({
-      number: String(number).trim(),
-      pricePerHour,
-      capacity: capacity ?? 1,
-      floor: floor ?? 1,
-      isAvailable: isAvailable !== undefined ? isAvailable : true,
-      tags: Array.isArray(tags) ? tags : [],
-    });
-
-    req.app.locals.publishSpaceChange('created', space);
-    res.status(201).json(space);
-  } catch (err) {
-    if (err.code === 11000) {
-      return res.status(400).json({ error: 'Место с таким номером на этаже уже существует' });
-    }
-    res.status(400).json({ error: err.message });
-  }
+router.post('/', isAdmin, async (req, res) => {
+  const space = await ParkingSpace.create(spaceFields(req.body));
+  req.app.locals.publishSpaceChange('created', space);
+  res.status(201).json(space);
 });
 
-router.put('/:id', authMiddleware, isAdmin, async (req, res) => {
-  try {
-    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) return res.status(400).json({ error: 'Нужны поля места' });
-    if ('number' in req.body && typeof req.body.number !== 'string') return res.status(400).json({ error: 'Номер должен быть строкой' });
-    const update = {};
-    if (req.body.number !== undefined) update.number = String(req.body.number).trim();
-    if (req.body.pricePerHour !== undefined) update.pricePerHour = req.body.pricePerHour;
-    if (req.body.capacity !== undefined) update.capacity = req.body.capacity;
-    if (req.body.floor !== undefined) update.floor = req.body.floor;
-    if (req.body.isAvailable !== undefined) update.isAvailable = req.body.isAvailable;
-    if (req.body.tags !== undefined) update.tags = req.body.tags;
-
-    if (!Object.keys(update).length) return res.status(400).json({ error: 'Нет полей для изменения' });
-    const previous = update.floor === undefined
-      ? null
-      : await ParkingSpace.findById(req.params.id).select('floor');
-    const space = await ParkingSpace.findOneAndUpdate(
-      { _id: req.params.id, occupiedBy: null },
-      { $set: update },
-      { new: true, runValidators: true }
-    );
-    if (!space && await ParkingSpace.exists({ _id: req.params.id })) return res.status(409).json({ error: 'Сначала завершите бронь' });
-    if (!space) return res.status(404).json({ error: 'Место не найдено' });
-    req.app.locals.publishSpaceChange('updated', space, previous?.floor);
-    res.json(space);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
+router.put('/:id', isAdmin, async (req, res) => {
+  const update = spaceFields(req.body, true);
+  const previous = update.floor === undefined ? null : await ParkingSpace.findById(req.params.id).select('floor');
+  const space = await ParkingSpace.findOneAndUpdate(
+    { _id: req.params.id, occupiedBy: null },
+    { $set: update },
+    { new: true, runValidators: true },
+  );
+  if (!space && await ParkingSpace.exists({ _id: req.params.id })) return res.status(409).json({ error: 'Сначала завершите бронь' });
+  if (!space) return res.status(404).json({ error: 'Место не найдено' });
+  req.app.locals.publishSpaceChange('updated', space, previous?.floor);
+  res.json(space);
 });
 
-router.delete('/:id', authMiddleware, isAdmin, async (req, res) => {
+router.delete('/:id', isAdmin, async (req, res) => {
   try {
     const space = await ParkingSpace.findOneAndDelete({ _id: req.params.id, occupiedBy: null, 'history.0': { $exists: false } });
     if (!space && await ParkingSpace.exists({ _id: req.params.id })) return res.status(409).json({ error: 'Место с бронью или историей оплаты нельзя удалить' });
@@ -216,10 +199,11 @@ router.delete('/:id', authMiddleware, isAdmin, async (req, res) => {
   }
 });
 
-router.post('/:id/occupy', authMiddleware, async (req, res) => {
+router.post('/:id/occupy', async (req, res) => {
   try {
     const space = await ParkingSpace.findById(req.params.id);
     if (!space) return res.status(404).json({ error: 'Место не найдено' });
+    if (space.floor < 1 || space.floor > MAX_FLOOR) return res.status(409).json({ error: 'Этаж больше не обслуживается' });
     if (!space.isAvailable || space.occupiedBy) {
       return res.status(409).json({ error: 'Место уже занято' });
     }
@@ -259,7 +243,7 @@ router.post('/:id/occupy', authMiddleware, async (req, res) => {
   }
 });
 
-router.post('/:id/release', authMiddleware, async (req, res) => {
+router.post('/:id/release', async (req, res) => {
   try {
     const space = await ParkingSpace.findById(req.params.id);
     if (!space) return res.status(404).json({ error: 'Место не найдено' });
@@ -312,30 +296,25 @@ router.post('/:id/release', authMiddleware, async (req, res) => {
   }
 });
 
-router.post('/:id/tags', authMiddleware, isAdmin, async (req, res) => {
-  try {
-    const { tag } = req.body;
-    if (!tag || typeof tag !== 'string') {
-      return res.status(400).json({ error: 'Нужен tag (строка)' });
-    }
-    const space = await ParkingSpace.findByIdAndUpdate(
-      req.params.id,
-      { $addToSet: { tags: tag.toLowerCase().trim() } },
-      { new: true }
-    );
-    if (!space) return res.status(404).json({ error: 'Место не найдено' });
-    req.app.locals.publishSpaceChange('updated', space);
-    res.json(space);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+router.post('/:id/tags', isAdmin, async (req, res) => {
+  const tag = tagName(bodyObject(req.body).tag);
+  const space = await ParkingSpace.findOneAndUpdate(
+    { _id: req.params.id, $or: [{ tags: tag }, { 'tags.11': { $exists: false } }] },
+    { $addToSet: { tags: tag } },
+    { new: true },
+  );
+  if (!space && await ParkingSpace.exists({ _id: req.params.id })) return res.status(409).json({ error: 'Достигнут лимит меток' });
+  if (!space) return res.status(404).json({ error: 'Место не найдено' });
+  req.app.locals.publishSpaceChange('updated', space);
+  res.json(space);
 });
 
-router.delete('/:id/tags/:tag', authMiddleware, isAdmin, async (req, res) => {
+router.delete('/:id/tags/:tag', isAdmin, async (req, res) => {
+  const tag = tagName(req.params.tag);
   try {
     const space = await ParkingSpace.findByIdAndUpdate(
       req.params.id,
-      { $pull: { tags: req.params.tag.toLowerCase() } },
+      { $pull: { tags: tag } },
       { new: true }
     );
     if (!space) return res.status(404).json({ error: 'Место не найдено' });

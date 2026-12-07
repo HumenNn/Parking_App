@@ -4,7 +4,8 @@ const toJSON = require('./toJSON');
 const profileSchema = new mongoose.Schema(
   {
     name: { type: String, trim: true, maxlength: 80 },
-    phone: { type: String, trim: true },
+    surname: { type: String, trim: true, maxlength: 80 },
+    phone: { type: String, trim: true, maxlength: 32 },
   },
   { _id: false }
 );

@@ -31,7 +31,7 @@ async function main() {
   const login = (email, password) => post('/auth/login', { email, password });
   const { token } = await login('user@parking.local', 'User123!');
   const admin = (await login('admin@parking.local', 'Admin123!')).token;
-  const credentials = { email: randomUUID() + '@parking.test', password: randomUUID() };
+  const credentials = { email: randomUUID() + '@parking.test', password: randomUUID(), name: 'Иван' };
   await post('/auth/register', credentials);
   const other = (await post('/auth/login', credentials)).token;
   const driver = await connect(token, 1);

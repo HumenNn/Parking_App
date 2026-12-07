@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import useDebounce from '../hooks/useDebounce';
 import useSpaces from '../hooks/useSpaces';
 import LiveParking from './LiveParking';
@@ -27,6 +27,8 @@ export default function ParkingPage({ user, token, notify }) {
   const [sort, setSort] = useState('number');
   const [editingId, setEditingId] = useState(null);
   const [floor, setFloor] = useState(0);
+  const [selectedId, setSelectedId] = useState(null);
+  const seatDetails = useRef(null);
   const [view, setView] = useState('list');
 
   const debouncedSearch = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
@@ -61,6 +63,10 @@ export default function ParkingPage({ user, token, notify }) {
     };
   }, [isLoading, total]);
 
+  useEffect(() => {
+    if (selectedId) seatDetails.current?.focus();
+  }, [selectedId]);
+
   const handleCancelEdit = useCallback(() => setEditingId(null), []);
   const handleSave = useCallback(
     (id, changes) => {
@@ -81,6 +87,7 @@ export default function ParkingPage({ user, token, notify }) {
   const maxSpaces = stats?.mine.limit ?? '—';
 
   // Для списка: при сортировке «по номеру» упорядочиваем на клиенте
+  const selected = items.find(space => space.id === selectedId);
   const listItems = sort === 'number' ? sortByNumber(items) : items;
 
   let content;
@@ -150,15 +157,13 @@ export default function ParkingPage({ user, token, notify }) {
                       ]
                         .filter(Boolean)
                         .join(' ');
-                      const canClick =
-                        space.isAvailable || space.isMine || canEdit;
-
                       return (
                         <button
                           key={space.id}
                           type="button"
                           className={cls}
-                          disabled={locked || !canClick}
+                          disabled={locked}
+                          aria-pressed={selectedId === space.id}
                           title={`${space.number} · этаж ${fl}${
                             space.isMine
                               ? ' — ваше'
@@ -166,11 +171,7 @@ export default function ParkingPage({ user, token, notify }) {
                                 ? ' — свободно'
                                 : ' — занято'
                           }`}
-                          onClick={() => {
-                            if (space.isAvailable) occupySpace(space.id);
-                            else if (space.isMine || canEdit)
-                              releaseSpace(space.id);
-                          }}
+                          onClick={() => setSelectedId(space.id)}
                         >
                           <strong>{space.number}</strong>
                           <small>{space.isMine ? 'Ваше' : space.isAvailable ? 'Свободно' : 'Занято'}</small>
@@ -220,28 +221,34 @@ export default function ParkingPage({ user, token, notify }) {
   else if (!error) progress = `Показано ${items.length} из ${total}`;
 
   return (
-    <main className="container">
-      <LiveParking token={token} canEdit={canEdit} floor={floor} floors={stats?.floors} onFloor={setFloor} reload={reload} isSyncing={isSyncing} />
-      {canEdit ? (
-        <SpaceForm onAdd={addSpace} />
-      ) : (
-        <p className="card notice">
-          Бронь действует с момента подтверждения. Каждый начатый час оплачивается полностью.
-          После выезда счёт появится в разделе «Мои расчёты».
-        </p>
-      )}
+    <main className="container parking-workspace">
+      <header className="parking-heading">
+        <h2>Парковочные места</h2>
+        {!canEdit && <p>Ваши брони <b>{myOccupied} / {maxSpaces}</b></p>}
+      </header>
 
-      {!canEdit && (
-        <p className="card notice">
-          Занято вами: <b>{myOccupied}</b> / <b>{maxSpaces}</b>
-        </p>
-      )}
-
-      <section className="card controls">
+      <section className="controls parking-filters" aria-label="Поиск и фильтры">
+        <div className="control control-search">
+          <label htmlFor="space-search">Поиск места</label>
+          <input id="space-search" type="search" value={search} maxLength={80}
+            onChange={(e) => setSearch(e.target.value)} placeholder="Номер места" />
+        </div>
         <div className="control">
-          <span className="control-label">Вид:</span>
+          <label htmlFor="floor-select">Этаж</label>
+          <select id="floor-select" value={floor} onChange={(event) => {
+            setFloor(Number(event.target.value));
+            setSelectedId(null);
+          }}>
+            <option value={0}>Вся парковка</option>
+            {[...new Set([...(stats?.floors ?? []), ...(floor ? [floor] : [])])].map(value => (
+              <option key={value} value={value}>{value}</option>
+            ))}
+          </select>
+        </div>
+        <div className="control parking-view" role="group" aria-label="Вид мест">
           <button
             type="button"
+            aria-pressed={view === 'list'}
             className={view === 'list' ? 'chip active' : 'chip'}
             onClick={() => setView('list')}
           >
@@ -249,21 +256,12 @@ export default function ParkingPage({ user, token, notify }) {
           </button>
           <button
             type="button"
+            aria-pressed={view === 'map'}
             className={view === 'map' ? 'chip active' : 'chip'}
             onClick={() => setView('map')}
           >
             Карта
           </button>
-        </div>
-
-        <div className="control control-search">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Поиск по номеру"
-            aria-label="Поиск"
-          />
         </div>
 
         <div className="control">
@@ -292,20 +290,13 @@ export default function ParkingPage({ user, token, notify }) {
           </select>
         </div>
 
-        <div className="stats">
-          <span>
-            На парковке: <b>{stats ? stats.total : '—'}</b>
-          </span>
-          <span>
-            Свободно: <b>{stats ? stats.available : '—'}</b>
-          </span>
-          <span>
-            Занято: <b>{stats ? stats.occupied : '—'}</b>
-          </span>
-        </div>
       </section>
+      <aside className="parking-side" aria-label="Диспетчерская и общая статистика">
+        <LiveParking token={token} canEdit={canEdit} floor={floor} reload={reload} isSyncing={isSyncing} />
+        {stats && <p className="parking-summary">Вся парковка: <b>{stats.available} свободно</b> из {stats.total}</p>}
+      </aside>
 
-      <section className="card">
+      <section className="parking-results">
         <div className="list-header">
           <h2>{view === 'map' ? 'Карта мест' : 'Список мест'}</h2>
           <span className="save-status" aria-live="polite">
@@ -329,10 +320,19 @@ export default function ParkingPage({ user, token, notify }) {
           )}
         </div>
 
-        {view === 'map' && !error && items.length > 0 && (
-          <p className="legend">
-            Зелёный — свободно · Синий — ваше · Красный — занято
-          </p>
+        {view === 'map' && selected && !error && (
+          <section className="seat-details" aria-label="Выбранное место" tabIndex={-1} ref={seatDetails}>
+            <div>
+              <strong>Место {selected.number} · этаж {selected.floor}</strong>
+              <p>{selected.isMine ? 'Ваша бронь' : selected.isAvailable ? 'Свободно' : 'Занято'} · {selected.pricePerHour} BYN/час</p>
+            </div>
+            {(selected.isAvailable || selected.isMine || canEdit) && (
+              <button type="button" className="primary" disabled={Boolean(pending[selected.id])}
+                onClick={() => selected.isAvailable ? occupySpace(selected.id) : releaseSpace(selected.id)}>
+                {selected.isAvailable ? 'Забронировать' : 'Завершить стоянку'}
+              </button>
+            )}
+          </section>
         )}
 
         {content}
@@ -353,8 +353,12 @@ export default function ParkingPage({ user, token, notify }) {
           </div>
         )}
       </section>
-      <Receipts revision={stats} notify={notify} />
-      {canEdit && <UsersAdmin notify={notify} />}
+      <div className="parking-secondary">
+        {canEdit && <SpaceForm onAdd={addSpace} />}
+        {!canEdit && <p className="parking-rules">Бронь действует сразу. Каждый начатый час оплачивается полностью. Счёт появится после выезда.</p>}
+        <Receipts revision={stats} notify={notify} />
+        {canEdit && <UsersAdmin notify={notify} />}
+      </div>
     </main>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AUTH_EXPIRED_EVENT, TOKEN_KEY, USER_KEY,
-  fetchProfile, login as apiLogin, register as apiRegister
+  fetchProfile, login as apiLogin, register as apiRegister, updateProfile
 } from '../api';
 
 const readSession = () => {
@@ -38,10 +38,20 @@ export default function useAuth() {
     }
   }, []);
 
-  const register = useCallback(async (email, password) => {
-    await apiRegister(email, password);
-    await login(email, password);
+  const register = useCallback(async (data) => {
+    await apiRegister(data);
+    await login(data.email, data.password);
   }, [login]);
+
+  const saveProfile = async (data) => {
+    const token = session?.token;
+    const user = await updateProfile(data);
+    if (token && localStorage.getItem(TOKEN_KEY) === token) {
+      localStorage.setItem(USER_KEY, JSON.stringify(user));
+      setSession(current => current?.token === token ? { token, user } : current);
+    }
+    return user;
+  };
 
   const logout = useCallback(() => {
     clearStorage();
@@ -58,5 +68,5 @@ export default function useAuth() {
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
   }, []);
 
-  return { user: session?.user ?? null, token: session?.token ?? null, notice, login, register, logout };
+  return { user: session?.user ?? null, token: session?.token ?? null, notice, login, register, logout, saveProfile };
 }

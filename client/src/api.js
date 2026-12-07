@@ -16,7 +16,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 
 api.interceptors.request.use(async config => {
-  const token = localStorage.getItem(TOKEN_KEY);
+  const token = config.skipAuth ? null : localStorage.getItem(TOKEN_KEY);
   if (token) config.headers.Authorization = `Bearer ${token}`;
   if (DELAY_MS > 0) await sleep(DELAY_MS);
   return config;
@@ -37,10 +37,15 @@ api.interceptors.response.use(
 export const login = (email, password) =>
   api.post('/auth/login', { email, password }).then(response => response.data.token);
 
-export const register = (email, password) =>
-  api.post('/auth/register', { email, password }).then(response => response.data.data);
+export const register = data =>
+  api.post('/auth/register', data).then(response => response.data.data);
 
 export const fetchProfile = () => api.get('/profile').then(response => response.data.data);
+export const fetchProfileStats = signal => api.get('/profile/stats', { signal }).then(response => response.data.data);
+export const updateProfile = data => api.patch('/profile', data).then(response => response.data.data);
+
+export const fetchOccupiedSpaces = signal =>
+  api.get('/spaces/occupied', { signal, skipAuth: true }).then(response => response.data.data);
 
 // В документах MongoDB владелец представлен вложенным объектом.
 const normalizeSpace = (space) => ({
@@ -104,8 +109,8 @@ export function getErrorMessage(error) {
   return data?.error || `Ошибка запроса (${status})`;
 }
 
-export const fetchUsers = () =>
-  api.get('/users').then((r) => r.data.data);
+export const fetchUsers = signal =>
+  api.get('/users', { signal }).then((r) => r.data.data);
 
 export const updateUserMaxSpaces = (id, maxSpaces) =>
   api.patch(`/users/${id}/max-spaces`, { maxSpaces }).then((r) => r.data);

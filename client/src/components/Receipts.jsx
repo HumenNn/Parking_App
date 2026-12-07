@@ -30,12 +30,12 @@ export default function Receipts({ revision, notify }) {
 
   return <section className="card">
     <h2>Мои расчёты</h2>
-    {error ? <p role="alert">{error} <button onClick={() => setRetry(n => n + 1)}>Повторить</button></p>
+    {error ? <p role="alert">{error} <button className="btn-secondary" onClick={() => setRetry(n => n + 1)}>Повторить</button></p>
       : rows.length === 0 ? <p>Здесь появится счёт после завершения стоянки.</p>
       : <ul className="space-list">{rows.map(row => <li key={row.id}>
         <span>{new Date(row.end).toLocaleDateString('ru')} · Этаж {row.floor}, место {row.number} · {row.hours} ч</span>
         <strong>{row.total} BYN</strong>
-        {row.paymentDue ? <button disabled={busy !== null} onClick={() => pay(row)}>Оплатить учебно</button>
+        {row.paymentDue ? <button className="btn-primary" disabled={busy !== null} onClick={() => pay(row)}>Оплатить учебно</button>
           : <span>{row.paidAt ? 'Оплачено' : 'Архивный расчёт'}</span>}
       </li>)}</ul>}
   </section>;

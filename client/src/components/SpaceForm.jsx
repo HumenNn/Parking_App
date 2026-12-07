@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import validateSpace from '../utils/validateSpace';
+import validateSpace, { MAX_FLOOR } from '../utils/validateSpace';
 
 const EMPTY_FORM = {
   number: '',
@@ -52,7 +52,7 @@ export default function SpaceForm({ onAdd }) {
           type="number"
           placeholder="Этаж"
           min="1"
-          max="50"
+          max={MAX_FLOOR}
           value={form.floor}
           onChange={handleChange}
         />
